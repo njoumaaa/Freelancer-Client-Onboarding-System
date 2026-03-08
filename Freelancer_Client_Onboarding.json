@@ -1,0 +1,272 @@
+{
+  "name": "Freelancer Client Onboarding",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "new-client",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "fo-0005-4000-8000-000000000001",
+      "name": "Webhook - New Client Form",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse client onboarding form data\nconst body = $input.first().json.body || $input.first().json;\n\nconst clientId = `CLT-${Date.now().toString(36).toUpperCase()}`;\n\nreturn [{\n  json: {\n    clientId,\n    clientName: body.name || body.company_name || 'New Client',\n    companyName: body.company_name || body.company || '',\n    email: body.email,\n    phone: body.phone || '',\n    projectType: body.project_type || 'General',\n    projectDescription: body.description || body.project_description || '',\n    budget: body.budget || 'TBD',\n    deadline: body.deadline || 'TBD',\n    currency: body.currency || 'USD',\n    startDate: new Date().toISOString().split('T')[0],\n    onboardedAt: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "fo-0005-4000-8000-000000000002",
+      "name": "Parse Client Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 400]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "={{ $env.CLIENTS_SHEET_URL }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "Clients"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "fo-0005-4000-8000-000000000003",
+      "name": "Save Client Record",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [440, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Generate invoice data\nconst client = $('Parse Client Data').first().json;\nconst invoiceNumber = `INV-${Date.now().toString(36).toUpperCase()}`;\nconst dueDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];\n\nreturn [{\n  json: {\n    ...client,\n    invoiceNumber,\n    invoiceDate: new Date().toISOString().split('T')[0],\n    dueDate,\n    items: [\n      {\n        description: `${client.projectType} - Initial Deposit (50%)`,\n        amount: client.budget !== 'TBD' ? (parseFloat(client.budget) * 0.5).toFixed(2) : 'TBD'\n      }\n    ],\n    depositAmount: client.budget !== 'TBD' ? (parseFloat(client.budget) * 0.5).toFixed(2) : 'TBD',\n    status: 'PENDING'\n  }\n}];"
+      },
+      "id": "fo-0005-4000-8000-000000000004",
+      "name": "Generate Invoice Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "={{ $env.CLIENTS_SHEET_URL }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "Invoices"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "fo-0005-4000-8000-000000000005",
+      "name": "Save Invoice",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/pages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.NOTION_API_KEY }}"
+            },
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"parent\": { \"database_id\": \"{{ $env.NOTION_PROJECTS_DB_ID }}\" },\n  \"icon\": { \"emoji\": \"📁\" },\n  \"properties\": {\n    \"Project\": { \"title\": [{ \"text\": { \"content\": \"{{ $json.clientName }} - {{ $json.projectType }}\" } }] },\n    \"Client\": { \"rich_text\": [{ \"text\": { \"content\": \"{{ $json.clientName }}\" } }] },\n    \"Status\": { \"select\": { \"name\": \"Onboarding\" } },\n    \"Start Date\": { \"date\": { \"start\": \"{{ $json.startDate }}\" } },\n    \"Budget\": { \"rich_text\": [{ \"text\": { \"content\": \"{{ $json.currency }} {{ $json.budget }}\" } }] }\n  },\n  \"children\": [\n    {\n      \"object\": \"block\",\n      \"type\": \"heading_2\",\n      \"heading_2\": { \"rich_text\": [{ \"text\": { \"content\": \"Project Brief\" } }] }\n    },\n    {\n      \"object\": \"block\",\n      \"type\": \"paragraph\",\n      \"paragraph\": { \"rich_text\": [{ \"text\": { \"content\": \"{{ $json.projectDescription || 'To be discussed' }}\" } }] }\n    },\n    {\n      \"object\": \"block\",\n      \"type\": \"heading_2\",\n      \"heading_2\": { \"rich_text\": [{ \"text\": { \"content\": \"Milestones\" } }] }\n    },\n    {\n      \"object\": \"block\",\n      \"type\": \"to_do\",\n      \"to_do\": { \"rich_text\": [{ \"text\": { \"content\": \"Kick-off meeting\" } }], \"checked\": false }\n    },\n    {\n      \"object\": \"block\",\n      \"type\": \"to_do\",\n      \"to_do\": { \"rich_text\": [{ \"text\": { \"content\": \"Requirements gathering\" } }], \"checked\": false }\n    },\n    {\n      \"object\": \"block\",\n      \"type\": \"to_do\",\n      \"to_do\": { \"rich_text\": [{ \"text\": { \"content\": \"Design/Planning phase\" } }], \"checked\": false }\n    },\n    {\n      \"object\": \"block\",\n      \"type\": \"to_do\",\n      \"to_do\": { \"rich_text\": [{ \"text\": { \"content\": \"Development/Execution\" } }], \"checked\": false }\n    },\n    {\n      \"object\": \"block\",\n      \"type\": \"to_do\",\n      \"to_do\": { \"rich_text\": [{ \"text\": { \"content\": \"Review & Revisions\" } }], \"checked\": false }\n    },\n    {\n      \"object\": \"block\",\n      \"type\": \"to_do\",\n      \"to_do\": { \"rich_text\": [{ \"text\": { \"content\": \"Final delivery\" } }], \"checked\": false }\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "fo-0005-4000-8000-000000000006",
+      "name": "Create Notion Project",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 500]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "=🎉 Welcome aboard, {{ $json.clientName }}! Let's build something great",
+        "message": "=Hi {{ $json.clientName }},\n\nWelcome! I'm thrilled to be working with you. Here's everything you need to get started:\n\n━━━━━━━━━━━━━━━\n📋 PROJECT DETAILS\n━━━━━━━━━━━━━━━\n🆔 Client ID: {{ $json.clientId }}\n📁 Project: {{ $json.projectType }}\n📅 Start Date: {{ $json.startDate }}\n💰 Budget: {{ $json.currency }} {{ $json.budget }}\n\n━━━━━━━━━━━━━━━\n💳 INVOICE\n━━━━━━━━━━━━━━━\nInvoice #{{ $json.invoiceNumber }} has been generated.\nDeposit Amount (50%): {{ $json.currency }} {{ $json.depositAmount }}\nDue Date: {{ $json.dueDate }}\n\nPayment details will be shared separately.\n\n━━━━━━━━━━━━━━━\n📌 NEXT STEPS\n━━━━━━━━━━━━━━━\n1. Review and pay the deposit invoice\n2. Schedule a kick-off call (reply with your availability)\n3. Share any brand assets, credentials, or materials\n4. Review the project workspace (link will be shared)\n\n━━━━━━━━━━━━━━━\n📞 COMMUNICATION\n━━━━━━━━━━━━━━━\nPreferred channel: Email\nResponse time: Within 24 hours (business days)\n\nFeel free to reply to this email with any questions.\n\nExcited to get started! 🚀\n\nBest regards",
+        "options": {}
+      },
+      "id": "fo-0005-4000-8000-000000000007",
+      "name": "Send Welcome Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1100, 400]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=🎉 *New Client Onboarded!*\n\n👤 {{ $json.clientName }}\n🏢 {{ $json.companyName || 'Individual' }}\n📁 Project: {{ $json.projectType }}\n💰 Budget: {{ $json.currency }} {{ $json.budget }}\n📄 Invoice: {{ $json.invoiceNumber }}\n\n✅ Client record saved\n✅ Invoice generated\n✅ Notion workspace created\n✅ Welcome email sent",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "fo-0005-4000-8000-000000000008",
+      "name": "Notify via Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1320, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"status\": \"success\", \"clientId\": \"{{ $('Parse Client Data').first().json.clientId }}\", \"message\": \"Client onboarded successfully\"}",
+        "options": {}
+      },
+      "id": "fo-0005-4000-8000-000000000009",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1540, 400]
+    }
+  ],
+  "connections": {
+    "Webhook - New Client Form": {
+      "main": [
+        [
+          {
+            "node": "Parse Client Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Client Data": {
+      "main": [
+        [
+          {
+            "node": "Save Client Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Client Record": {
+      "main": [
+        [
+          {
+            "node": "Generate Invoice Data",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Create Notion Project",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Invoice Data": {
+      "main": [
+        [
+          {
+            "node": "Save Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Invoice": {
+      "main": [
+        [
+          {
+            "node": "Send Welcome Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Notion Project": {
+      "main": [
+        [
+          {
+            "node": "Send Welcome Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Welcome Email": {
+      "main": [
+        [
+          {
+            "node": "Notify via Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify via Telegram": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "1",
+  "meta": {
+    "instanceId": ""
+  },
+  "tags": [
+    { "name": "Freelance" },
+    { "name": "Onboarding" },
+    { "name": "Business" }
+  ],
+  "pinData": {}
+}
